@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Teste de voz na câmara</title>
+<style>
+/* Layout: uma coluna, botões grandes para luva, texto grande para ler de longe. */
+:root{
+  --bg:#F6F5F1; --fg:#17201F; --muted:#5E6966; --line:#D5D9D4; --card:#FFFFFF;
+  --accent:#1F6F8B; --accent-fg:#FFFFFF; --ok:#2E7D4F; --warn:#B26A00; --bad:#B3261E; --listen:#7A3E9D;
+  --font:Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#121816; --fg:#ECEFEC; --muted:#A3ADA9; --line:#2C3634; --card:#1A2321;
+  --accent:#5FB3D1; --accent-fg:#0D1A1F; --ok:#5CC48A; --warn:#E0A040; --bad:#F08A80; --listen:#C08CE0; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#121816; --fg:#ECEFEC; --muted:#A3ADA9; --line:#2C3634; --card:#1A2321;
+  --accent:#5FB3D1; --accent-fg:#0D1A1F; --ok:#5CC48A; --warn:#E0A040; --bad:#F08A80; --listen:#C08CE0; color-scheme:dark }
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:17px;line-height:1.4}
+.wrap{max-width:560px;margin:0 auto;padding-block:16px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+h1{font-size:22px;margin:0;text-wrap:balance}
+h2{font-size:17px;margin:0;color:var(--muted);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+p{margin:0}
+.muted{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1 1 140px;min-width:0}
+button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:12px;padding:16px 14px;min-height:56px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+button.ok{border-color:var(--ok);color:var(--ok)}
+button.warn{border-color:var(--warn);color:var(--warn)}
+button.bad{border-color:var(--bad);color:var(--bad)}
+button:disabled{opacity:.45;cursor:default}
+label{display:flex;flex-direction:column;gap:6px;font-size:15px;color:var(--muted)}
+input,select{font:inherit;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);min-width:0;width:100%;box-sizing:border-box}
+.status{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:15px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);font-size:14px;font-weight:600}
+.pill .dot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.pill.on .dot{background:var(--ok)} .pill.off .dot{background:var(--bad)}
+.big{font-size:34px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.state{font-size:20px;font-weight:600;min-height:28px}
+.state.listening{color:var(--listen)} .state.speaking{color:var(--accent)} .state.good{color:var(--ok)} .state.bad{color:var(--bad)}
+.heard{font-size:15px;color:var(--muted);min-height:22px}
+.mic{width:18px;height:18px;border-radius:50%;background:var(--listen);display:inline-block;vertical-align:middle;margin-right:8px;opacity:.25}
+.mic.live{opacity:1;animation:pulse 1s infinite}
+@keyframes pulse{0%{transform:scale(.8)}50%{transform:scale(1.15)}100%{transform:scale(.8)}}
+@media (prefers-reduced-motion: reduce){.mic.live{animation:none}}
+.progress{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.progress>div{height:100%;background:var(--accent);width:0%}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:13px}
+td.r,th.r{text-align:right}
+.tbl{overflow-x:auto}
+pre{white-space:pre-wrap;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin:0}
+.k{font-weight:700;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>Teste de voz na câmara de PA</h1>
+    <p class="muted">Roteiro fixo de 10 posições. Mede quantas respostas o celular entende e se a rede aguenta dentro da câmara. Não grava nada no PCP.</p>
+  </div>
+
+  <div class="status" id="status">
+    <span class="pill" id="pillNet"><span class="dot"></span>rede</span>
+    <span class="pill" id="pillRec"><span class="dot"></span>reconhecimento</span>
+    <span class="pill" id="pillTts"><span class="dot"></span>fala</span>
+    <span class="pill" id="pillWake"><span class="dot"></span>tela acesa</span>
+  </div>
+
+  <!-- 1. Preparação -->
+  <section class="card" id="secPrep">
+    <h2>1 · Preparação</h2>
+    <label>Quem está testando
+      <input id="nome" type="text" placeholder="nome do separador" autocomplete="off">
+    </label>
+    <label>Voz
+      <select id="voz"></select>
+    </label>
+    <label>Velocidade da fala: <span id="rateTxt" class="k">1,0</span>
+      <input id="rate" type="range" min="0.7" max="1.4" step="0.1" value="1">
+    </label>
+    <label><input id="pedirCod" type="checkbox" checked style="width:auto;margin-right:8px">Pedir o código de conferência da posição (2 dígitos) antes da quantidade</label>
+    <div class="row">
+      <button id="btnTts">Testar fone (fala)</button>
+      <button id="btnMic">Testar microfone (ouve)</button>
+    </div>
+    <p class="heard" id="micHeard"></p>
+    <button class="primary" id="btnStart">Começar o roteiro</button>
+    <p class="muted" id="suporte"></p>
+  </section>
+
+  <!-- 2. Roteiro -->
+  <section class="card" id="secRun" hidden>
+    <h2>2 · Roteiro</h2>
+    <div class="progress"><div id="bar"></div></div>
+    <p class="muted" id="passoTxt">Posição 1 de 10</p>
+    <p class="big" id="posTxt">—</p>
+    <p id="pedidoTxt" class="muted"></p>
+    <p class="state" id="estado"><span class="mic" id="micDot"></span><span id="estadoTxt">Pronto</span></p>
+    <p class="heard" id="heard"></p>
+    <div class="row">
+      <button class="ok" id="btnOk">Confirmar na mão</button>
+      <button class="warn" id="btnFalta">Falta</button>
+    </div>
+    <div class="row">
+      <button id="btnRepetir">Repetir</button>
+      <button id="btnOuvir">Ouvir de novo</button>
+      <button class="bad" id="btnParar">Encerrar</button>
+    </div>
+    <p class="muted" style="font-size:14px">Pode falar: <b>o número</b>, "ok", "falta", "repete", "pula". Os botões são o plano B e contam como falha da voz.</p>
+  </section>
+
+  <!-- 3. Resultado -->
+  <section class="card" id="secRes" hidden>
+    <h2>3 · Resultado</h2>
+    <div class="row">
+      <div><p class="muted">Voz entendeu</p><p class="big" id="rAcerto">—</p></div>
+      <div><p class="muted">Tempo de resposta</p><p class="big" id="rTempo">—</p></div>
+    </div>
+    <div class="row">
+      <div><p class="muted">Repetições</p><p class="big" id="rRep">—</p></div>
+      <div><p class="muted">Botão (plano B)</p><p class="big" id="rBtn">—</p></div>
+      <div><p class="muted">Erros de rede</p><p class="big" id="rNet">—</p></div>
+    </div>
+    <div class="tbl"><table id="tabela"><thead><tr><th>#</th><th>Pediu</th><th>Esperava</th><th>Ouviu</th><th>Resultado</th><th class="r">seg</th></tr></thead><tbody></tbody></table></div>
+    <pre id="relatorio"></pre>
+    <div class="row">
+      <button class="primary" id="btnCopiar">Copiar relatório</button>
+      <button id="btnNovo">Fazer de novo</button>
+    </div>
+  </section>
+</div>
+
+<script>
+(function(){
+'use strict';
+// ---------- Roteiro fixo: endereço, código de conferência, SKU, caixas ----------
+var ROTEIRO = [
+  {pos:'E05.1', cod:'42', sku:'C331', qtd:12},
+  {pos:'A03',   cod:'17', sku:'C340', qtd:7},
+  {pos:'E09.1', cod:'88', sku:'C31',  qtd:15},
+  {pos:'B02',   cod:'25', sku:'C120', qtd:4},
+  {pos:'E01.1', cod:'63', sku:'C258', qtd:20},
+  {pos:'A07',   cod:'31', sku:'C342', qtd:9},
+  {pos:'E12.1', cod:'56', sku:'C263', qtd:6},
+  {pos:'Estante coluna 3 nível 4', cod:'74', sku:'C309', qtd:2},
+  {pos:'E07.1', cod:'19', sku:'C98',  qtd:11},
+  {pos:'A11',   cod:'90', sku:'C337', qtd:3}
+];
+
+var $ = function(id){ return document.getElementById(id); };
+var Rec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+var synth = window.speechSynthesis || null;
+var voices = [];
+var wake = null;
+
+// ---------- Estado ----------
+var S = { i:0, fase:'cod', log:[], rep:0, btn:0, net:0, inicio:0, ouvindo:false, rec:null, timer:null, rodando:false };
+
+// ---------- Pills ----------
+function pill(id, on, txt){ var p=$(id); p.classList.remove('on','off'); p.classList.add(on?'on':'off'); if(txt) p.lastChild.textContent = txt; }
+function netPill(){ pill('pillNet', navigator.onLine, navigator.onLine ? 'rede ok' : 'SEM REDE'); }
+window.addEventListener('online', netPill); window.addEventListener('offline', netPill); netPill();
+pill('pillRec', !!Rec, Rec ? 'reconhecimento' : 'sem reconhecimento');
+pill('pillTts', !!synth, synth ? 'fala' : 'sem fala');
+if(!Rec){ $('suporte').textContent = 'Este navegador não tem reconhecimento de voz. Use o Chrome no Android.'; $('btnStart').disabled = true; }
+else if(!navigator.userAgent.match(/Android/i)){ $('suporte').textContent = 'O teste foi pensado para Chrome no Android. Em outros aparelhos o reconhecimento pode não funcionar.'; }
+
+// ---------- Vozes ----------
+function carregarVozes(){
+  if(!synth) return;
+  voices = synth.getVoices().filter(function(v){ return /pt/i.test(v.lang); });
+  var sel = $('voz'); sel.innerHTML = '';
+  if(!voices.length){ var o=document.createElement('option'); o.textContent='padrão do aparelho'; sel.appendChild(o); return; }
+  voices.forEach(function(v,i){ var o=document.createElement('option'); o.value=i; o.textContent=v.name+' ('+v.lang+')'; if(/pt[-_]BR/i.test(v.lang) && sel.selectedIndex<0) o.selected=true; sel.appendChild(o); });
+}
+if(synth){ carregarVozes(); synth.onvoiceschanged = carregarVozes; }
+$('rate').addEventListener('input', function(){ $('rateTxt').textContent = Number(this.value).toFixed(1).replace('.',','); });
+
+// ---------- Falar ----------
+function soletrar(pos){
+  // "E05.1" -> "E, zero, cinco, posição 1" ; "A03" -> "A, zero, três" ; estante fica como está
+  if(/estante/i.test(pos)) return pos;
+  var m = pos.match(/^([A-Z])(\d\d)(?:\.(\d))?$/);
+  if(!m) return pos;
+  var d = ['zero','um','dois','três','quatro','cinco','seis','sete','oito','nove'];
+  var s = m[1] + ', ' + d[+m[2][0]] + ', ' + d[+m[2][1]];
+  if(m[3]) s += ', posição ' + m[3];
+  return s;
+}
+function falar(txt, depois){
+  if(!synth){ if(depois) depois(); return; }
+  synth.cancel();
+  var u = new SpeechSynthesisUtterance(txt);
+  u.lang = 'pt-BR'; u.rate = Number($('rate').value) || 1;
+  var v = voices[$('voz').value]; if(v) u.voice = v;
+  setEstado('speaking', 'Falando: ' + txt);
+  var feito = false;
+  var fim = function(){ if(feito) return; feito = true; if(depois) setTimeout(depois, 250); };
+  u.onend = fim; u.onerror = fim;
+  synth.speak(u);
+  setTimeout(fim, 12000); // segurança: alguns aparelhos não disparam onend
+}
+
+// ---------- Ouvir ----------
+function ouvir(cb){
+  if(!Rec){ cb(null, 'sem-reconhecimento'); return; }
+  pararOuvir();
+  var r = new Rec();
+  r.lang = 'pt-BR'; r.interimResults = false; r.maxAlternatives = 3; r.continuous = false;
+  var t0 = Date.now(), done = false;
+  var fim = function(txt, erro){ if(done) return; done = true; S.ouvindo = false; $('micDot').classList.remove('live'); cb(txt, erro, Date.now()-t0); };
+  r.onresult = function(e){
+    var alts = []; for(var i=0;i<e.results[0].length;i++) alts.push(e.results[0][i].transcript);
+    fim(alts, null);
+  };
+  r.onerror = function(e){ fim(null, e.error || 'erro'); };
+  r.onend = function(){ fim(null, 'silencio'); };
+  S.rec = r; S.ouvindo = true; $('micDot').classList.add('live');
+  setEstado('listening', 'Ouvindo…');
+  try { r.start(); } catch(err){ fim(null, 'nao-iniciou'); }
+  S.timer = setTimeout(function(){ try{ r.stop(); }catch(e){} }, 9000);
+}
+function pararOuvir(){ if(S.timer) clearTimeout(S.timer); if(S.rec){ try{ S.rec.onresult=null; S.rec.onerror=null; S.rec.onend=null; S.rec.abort(); }catch(e){} } S.rec=null; S.ouvindo=false; $('micDot').classList.remove('live'); }
+
+// ---------- Entender números e comandos em português ----------
+var UNID = {zero:0,um:1,uma:1,dois:2,duas:2,'três':3,tres:3,quatro:4,cinco:5,seis:6,meia:6,sete:7,oito:8,nove:9,dez:10,onze:11,doze:12,treze:13,quatorze:14,catorze:14,quinze:15,dezesseis:16,dezessete:17,dezoito:18,dezenove:19};
+var DEZ = {vinte:20,trinta:30,quarenta:40,cinquenta:50,sessenta:60,setenta:70,oitenta:80,noventa:90,cem:100};
+function numeroDe(txt){
+  var t = txt.toLowerCase().replace(/[.,!?]/g,' ');
+  var m = t.match(/\d+/g);
+  if(m){ // "4 2" dito em dígitos separados vira 42; "42" fica 42
+    if(m.length>1 && m.every(function(x){return x.length===1;})) return parseInt(m.join(''),10);
+    return parseInt(m[0],10);
+  }
+  var w = t.split(/\s+/).filter(Boolean), total=null, i=0;
+  while(i<w.length){
+    var p=w[i];
+    if(DEZ[p]!==undefined){ total=(total||0)+DEZ[p]; if(w[i+1]==='e' && UNID[w[i+2]]!==undefined && UNID[w[i+2]]<10){ total+=UNID[w[i+2]]; i+=3; continue; } i++; continue; }
+    if(UNID[p]!==undefined){ total=(total||0)+UNID[p]; i++; continue; }
+    i++;
+  }
+  return total;
+}
+function comandoDe(txt){
+  var t = txt.toLowerCase();
+  if(/repet|de novo|novamente|não entendi|nao entendi/.test(t)) return 'repete';
+  if(/falta|acabou|não tem|nao tem|zerou/.test(t)) return 'falta';
+  if(/pula|pular|próximo|proximo|passa/.test(t)) return 'pula';
+  if(/^(ok|okay|ó quei|certo|confirmo|confirmado|beleza|isso|positivo)\b/.test(t)) return 'ok';
+  return null;
+}
+
+// ---------- Fluxo ----------
+function setEstado(cls, txt){ var e=$('estado'); e.className='state '+cls; $('estadoTxt').textContent = txt; }
+function mostrarPasso(){
+  var p = ROTEIRO[S.i];
+  $('passoTxt').textContent = 'Posição ' + (S.i+1) + ' de ' + ROTEIRO.length;
+  $('bar').style.width = Math.round(100*S.i/ROTEIRO.length) + '%';
+  $('posTxt').textContent = p.pos + '  ·  ' + p.sku;
+  $('pedidoTxt').textContent = (S.fase==='cod' ? 'Código de conferência esperado: ' + p.cod : 'Caixas esperadas: ' + p.qtd);
+  $('heard').textContent = '';
+}
+function fraseDoPasso(){
+  var p = ROTEIRO[S.i];
+  if(S.fase==='cod') return soletrar(p.pos) + '. Confirme o código.';
+  return p.sku + ', ' + p.qtd + ' caixas.';
+}
+function esperado(){ var p=ROTEIRO[S.i]; return S.fase==='cod' ? parseInt(p.cod,10) : p.qtd; }
+function registrar(ouviu, resultado, ms, extra){
+  var p = ROTEIRO[S.i];
+  S.log.push({n:S.i+1, pos:p.pos, sku:p.sku, pediu:(S.fase==='cod'?'código':'caixas'), esperava:esperado(), ouviu:ouviu, resultado:resultado, ms:ms||0, extra:extra||''});
+}
+function avancar(){
+  if(S.fase==='cod'){ S.fase='qtd'; mostrarPasso(); rodada(); return; }
+  S.i++; S.fase = $('pedirCod').checked ? 'cod' : 'qtd';
+  if(S.i>=ROTEIRO.length){ encerrar(); return; }
+  mostrarPasso(); rodada();
+}
+function rodada(){
+  if(!S.rodando) return;
+  falar(fraseDoPasso(), function(){
+    if(!S.rodando) return;
+    ouvir(function(alts, erro, ms){
+      if(!S.rodando) return;
+      if(erro){
+        if(erro==='network') S.net++;
+        $('heard').textContent = 'Não ouvi (' + erro + ').';
+        registrar('—', 'não ouviu: '+erro, ms);
+        if(erro==='not-allowed' || erro==='service-not-allowed'){ setEstado('bad','Microfone bloqueado. Permita o microfone para este site e recarregue.'); return; }
+        S.rep++;
+        falar('Não ouvi. Repita.', function(){ if(S.rodando) escutarDeNovo(); });
+        return;
+      }
+      var texto = alts.join(' | ');
+      $('heard').textContent = 'Ouvi: "' + alts[0] + '"' + (alts.length>1 ? '  (também: ' + alts.slice(1).join(', ') + ')' : '');
+      var cmd = comandoDe(alts[0]);
+      if(cmd==='repete'){ S.rep++; registrar(texto,'pediu repetir',ms); rodada(); return; }
+      if(cmd==='falta'){ registrar(texto,'falta',ms); setEstado('good','Falta anotada.'); falar('Falta anotada. Próxima.', avancar); return; }
+      if(cmd==='pula'){ registrar(texto,'pulou',ms); falar('Pulando.', avancar); return; }
+      var n = null;
+      for(var i=0;i<alts.length && n===null;i++){ var v=numeroDe(alts[i]); if(v!==null) n=v; }
+      if(n===null && cmd==='ok' && S.fase==='qtd'){ registrar(texto,'acerto (ok)',ms); setEstado('good','Confirmado.'); falar('Certo.', avancar); return; }
+      if(n===null){ S.rep++; registrar(texto,'não entendeu número',ms); setEstado('bad','Não entendi um número.'); falar('Não entendi. Diga só o número.', function(){ if(S.rodando) escutarDeNovo(); }); return; }
+      if(n===esperado()){ registrar(texto,'acerto',ms); setEstado('good','Certo: ' + n); falar('Certo.', avancar); return; }
+      registrar(texto,'número diferente: '+n,ms);
+      setEstado('bad','Ouvi ' + n + ', esperava ' + esperado());
+      if(S.fase==='cod'){ falar('Código ' + n + ' não é desta posição. Confira o endereço e repita.', function(){ if(S.rodando) escutarDeNovo(); }); }
+      else { falar('Anotado ' + n + ' em vez de ' + esperado() + '. Próxima.', avancar); }
+    });
+  });
+}
+function escutarDeNovo(){
+  ouvir(function(alts, erro, ms){
+    if(!S.rodando) return;
+    if(erro){ if(erro==='network') S.net++; $('heard').textContent='Não ouvi de novo ('+erro+'). Use os botões.'; registrar('—','não ouviu 2x: '+erro,ms); setEstado('bad','Voz falhou duas vezes. Use os botões.'); return; }
+    $('heard').textContent = 'Ouvi: "' + alts[0] + '"';
+    var cmd = comandoDe(alts[0]); var n=null;
+    for(var i=0;i<alts.length && n===null;i++){ var v=numeroDe(alts[i]); if(v!==null) n=v; }
+    if(cmd==='falta'){ registrar(alts.join(' | '),'falta',ms); falar('Falta anotada. Próxima.', avancar); return; }
+    if(n!==null && n===esperado()){ registrar(alts.join(' | '),'acerto na 2ª',ms); setEstado('good','Certo: '+n); falar('Certo.', avancar); return; }
+    if(n!==null){ registrar(alts.join(' | '),'número diferente na 2ª: '+n,ms); setEstado('bad','Ouvi '+n+', esperava '+esperado()); falar('Anotado ' + n + '. Próxima.', avancar); return; }
+    registrar(alts.join(' | '),'não entendeu 2x',ms); setEstado('bad','Não entendi. Use os botões.');
+  });
+}
+
+// ---------- Botões (plano B) ----------
+$('btnOk').addEventListener('click', function(){ if(!S.rodando) return; pararOuvir(); synth && synth.cancel(); S.btn++; registrar('botão','confirmado no botão',0); avancar(); });
+$('btnFalta').addEventListener('click', function(){ if(!S.rodando) return; pararOuvir(); synth && synth.cancel(); S.btn++; registrar('botão','falta (botão)',0); avancar(); });
+$('btnRepetir').addEventListener('click', function(){ if(!S.rodando) return; pararOuvir(); S.rep++; rodada(); });
+$('btnOuvir').addEventListener('click', function(){ if(!S.rodando) return; pararOuvir(); synth && synth.cancel(); escutarDeNovo(); });
+$('btnParar').addEventListener('click', function(){ encerrar(); });
+
+// ---------- Preparação ----------
+$('btnTts').addEventListener('click', function(){ falar('Teste do fone. E, zero, cinco, posição um. Confirme o código.', function(){ setEstado('good','Fala terminou.'); }); });
+$('btnMic').addEventListener('click', function(){
+  $('micHeard').textContent = 'Ouvindo… diga "quarenta e dois".';
+  ouvir(function(alts, erro, ms){
+    if(erro){ $('micHeard').textContent = 'Não ouvi: ' + erro + (erro==='not-allowed' ? ' — permita o microfone para este site.' : erro==='network' ? ' — o reconhecimento precisa de internet.' : ''); return; }
+    var n = numeroDe(alts[0]);
+    $('micHeard').textContent = 'Ouvi "' + alts[0] + '" em ' + (ms/1000).toFixed(1).replace('.',',') + ' s' + (n===42 ? ' — entendeu 42, perfeito.' : n!==null ? ' — entendeu ' + n + '.' : ' — não virou número.');
+  });
+});
+$('btnStart').addEventListener('click', function(){
+  S = { i:0, fase:($('pedirCod').checked?'cod':'qtd'), log:[], rep:0, btn:0, net:0, inicio:Date.now(), ouvindo:false, rec:null, timer:null, rodando:true };
+  $('secPrep').hidden = true; $('secRes').hidden = true; $('secRun').hidden = false;
+  if(navigator.wakeLock && navigator.wakeLock.request){ navigator.wakeLock.request('screen').then(function(w){ wake=w; pill('pillWake', true); }).catch(function(){ pill('pillWake', false); }); }
+  mostrarPasso();
+  falar('Começando. ' + ROTEIRO.length + ' posições.', rodada);
+});
+
+// ---------- Resultado ----------
+function encerrar(){
+  S.rodando = false; pararOuvir(); if(synth) synth.cancel();
+  if(wake){ try{ wake.release(); }catch(e){} wake=null; pill('pillWake', false); }
+  $('secRun').hidden = true; $('secRes').hidden = false;
+  var pedidos = S.log.filter(function(l){ return l.ouviu!=='botão'; });
+  var acertos = S.log.filter(function(l){ return /^acerto/.test(l.resultado) || l.resultado==='falta'; });
+  var comTempo = S.log.filter(function(l){ return l.ms>0 && l.ouviu!=='—'; });
+  var tMed = comTempo.length ? comTempo.reduce(function(a,l){return a+l.ms;},0)/comTempo.length/1000 : 0;
+  var perguntas = S.log.length - S.log.filter(function(l){return /pediu repetir/.test(l.resultado);}).length;
+  var taxa = pedidos.length ? Math.round(100*acertos.length/Math.max(1,perguntas)) : 0;
+  $('rAcerto').textContent = taxa + ' %';
+  $('rTempo').textContent = tMed ? tMed.toFixed(1).replace('.',',') + ' s' : '—';
+  $('rRep').textContent = S.rep; $('rBtn').textContent = S.btn; $('rNet').textContent = S.net;
+  var tb = $('tabela').querySelector('tbody'); tb.innerHTML = '';
+  S.log.forEach(function(l){
+    var tr = document.createElement('tr');
+    [l.n, l.pos + ' ' + l.pediu, l.esperava, l.ouviu, l.resultado, l.ms ? (l.ms/1000).toFixed(1).replace('.',',') : '—'].forEach(function(v,i){ var td=document.createElement('td'); if(i===5) td.className='r'; td.textContent = v; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+  var dur = Math.round((Date.now()-S.inicio)/1000);
+  var linhas = [];
+  linhas.push('TESTE DE VOZ NA CÂMARA — ' + new Date().toLocaleString('pt-BR'));
+  linhas.push('Quem: ' + ($('nome').value || '(sem nome)') + ' · aparelho: ' + (navigator.userAgent.match(/Android [\d.]+/) || ['?'])[0] + ' · Chrome ' + ((navigator.userAgent.match(/Chrome\/(\d+)/)||[])[1] || '?'));
+  linhas.push('Posições: ' + S.i + ' de ' + ROTEIRO.length + ' · duração ' + dur + ' s · código de conferência ' + ($('pedirCod').checked ? 'sim' : 'não') + ' · velocidade ' + $('rateTxt').textContent);
+  linhas.push('Voz entendeu: ' + taxa + ' % · tempo médio de resposta ' + (tMed ? tMed.toFixed(1).replace('.',',') + ' s' : '—') + ' · repetições ' + S.rep + ' · botão ' + S.btn + ' · erros de rede ' + S.net + ' · rede no fim: ' + (navigator.onLine ? 'ok' : 'SEM REDE'));
+  linhas.push('');
+  S.log.forEach(function(l){ linhas.push(l.n + '. ' + l.pos + ' ' + l.pediu + ' | esperava ' + l.esperava + ' | ouviu: ' + l.ouviu + ' | ' + l.resultado + (l.ms ? ' | ' + (l.ms/1000).toFixed(1).replace('.',',') + ' s' : '')); });
+  $('relatorio').textContent = linhas.join('\n');
+}
+$('btnCopiar').addEventListener('click', function(){
+  var txt = $('relatorio').textContent, b = this;
+  var ok = function(){ b.textContent = 'Copiado'; setTimeout(function(){ b.textContent='Copiar relatório'; }, 2000); };
+  var fallback = function(){ var r=document.createRange(); r.selectNodeContents($('relatorio')); var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent='Selecionado: copie com o dedo'; };
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(txt).then(ok, fallback); } else fallback();
+});
+$('btnNovo').addEventListener('click', function(){ $('secRes').hidden = true; $('secPrep').hidden = false; });
+})();
+</script>
+</body>
+</html>
